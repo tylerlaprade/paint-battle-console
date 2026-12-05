@@ -1,6 +1,7 @@
 import { InputEngine } from "@textjs/core";
 import { guestSession, openGame } from "./connection.js";
 import { parseFrameHtml } from "./frame_cells.js";
+import { yourSeatColor } from "./layout.js";
 import { line, padded, run } from "./lines.js";
 import { showPlaying } from "./presence.js";
 import { CLIENT_MESSAGE } from "./protocol.js";
@@ -18,7 +19,6 @@ const SIZE_KEYS = new Map([
   ["=", 1],
   ["+", 1],
 ]);
-const YOU_TAG = "(you)";
 const CLICK_THIS_PAGE = "Click this page, then use the arrow keys.";
 
 function consoleTooSmall({ isTooNarrow, isTooShort }) {
@@ -41,20 +41,7 @@ let phase = { kind: "starting" };
 let yourLastColor = null;
 
 function yourColor(rows) {
-  for (const row of rows) {
-    const at = row.findIndex(
-      (_, index) =>
-        YOU_TAG ===
-        row
-          .slice(index, index + YOU_TAG.length)
-          .map((cell) => cell.ch)
-          .join(""),
-    );
-    if (at !== -1) {
-      yourLastColor = row[at].fg;
-      break;
-    }
-  }
+  yourLastColor = yourSeatColor(rows) ?? yourLastColor;
   return yourLastColor;
 }
 

@@ -6,6 +6,7 @@ const CONSOLE_PROMPT_ROWS = 1;
 const MIN_BOARD_COLS = 24;
 const MAX_BOARD_SCALE = 2;
 const SIZE_STEP = 1.15;
+const YOUR_SEAT = "You";
 export const MAX_SIZE_STEPS = 8;
 export const NARROW_SIDE_DOCK = Object.freeze({ cols: 47, rows: 50 });
 
@@ -80,6 +81,23 @@ function boardBounds(rows) {
     }
   }
   return bounds.top < 0 ? null : bounds;
+}
+
+export function yourSeatColor(rows) {
+  for (const row of rows) {
+    const at = row.findIndex(
+      (_, index) =>
+        YOUR_SEAT ===
+        row
+          .slice(index, index + YOUR_SEAT.length)
+          .map((cell) => cell.ch)
+          .join(""),
+    );
+    if (at !== -1) {
+      return row[at].fg;
+    }
+  }
+  return null;
 }
 
 export function splitFrame(rows) {

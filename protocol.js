@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export const CLIENT_MESSAGE = Object.freeze({
   keyPress: 1,
