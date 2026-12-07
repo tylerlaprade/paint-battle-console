@@ -2,6 +2,9 @@ import { BLANK_STYLE } from "./frame_cells.js";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
+export const DIM = { fg: "#8a8a8a" };
+export const KEY = { bold: true };
+
 export function run(text, style = {}) {
   return { text, style: { ...BLANK_STYLE, ...style } };
 }

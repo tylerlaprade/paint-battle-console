@@ -3,12 +3,13 @@ const CELL_WIDTH_PER_HEIGHT = CONSOLE_CELL.width / CONSOLE_CELL.height;
 const PANEL_GAP = 2;
 export const FOOTER_ROWS = 3;
 const CONSOLE_PROMPT_ROWS = 1;
-const MIN_BOARD_COLS = 24;
+const MIN_BOARD_COLS = 12;
 const MAX_BOARD_SCALE = 2;
 const SIZE_STEP = 1.15;
 const YOUR_SEAT = "You";
 export const MAX_SIZE_STEPS = 8;
 export const NARROW_SIDE_DOCK = Object.freeze({ cols: 47, rows: 50 });
+export const NO_HEADER = Object.freeze({ rows: [], picture: null });
 
 function baseBackground(rows) {
   const counts = new Map();
@@ -236,6 +237,28 @@ export function planFrame(
     width: Math.max(cols, panelWidth),
     height: rows + 1 + panel.length,
     panelAt: { x: 0, y: rows + 1 },
+  };
+}
+
+export function chooseLayout(split, grid, layouts, { sizeSteps = 0 } = {}) {
+  for (const layout of layouts) {
+    const header = layout.header ? layout.header(grid) : NO_HEADER;
+    const plan =
+      header &&
+      planFrame(
+        split,
+        { ...grid, rows: grid.rows - header.rows.length },
+        { sizeSteps, footerLength: layout.footer.length },
+      );
+    if (plan?.fits) {
+      return { plan, header, footer: layout.footer, consoleCols: grid.cols };
+    }
+  }
+  return {
+    plan: planFrame(split, grid, {
+      sizeSteps,
+      footerLength: layouts.at(-1).footer.length,
+    }),
   };
 }
 

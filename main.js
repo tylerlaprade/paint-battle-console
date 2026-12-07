@@ -1,25 +1,38 @@
 import { InputEngine } from "@textjs/core";
-import { guestSession, openGame } from "./connection.js";
+import {
+  DEPLOY_IN_PROGRESS,
+  guestSession,
+  openGame,
+  WAIT_LINES,
+  waitDelayMs,
+  waitReasonFor,
+} from "./connection.js";
 import { parseFrameHtml } from "./frame_cells.js";
 import { yourSeatColor } from "./layout.js";
-import { line, padded, run } from "./lines.js";
+import { DIM, KEY, line, padded, run } from "./lines.js";
 import { showPlaying } from "./presence.js";
 import { CLIENT_MESSAGE } from "./protocol.js";
 import { createScreen } from "./screen.js";
+import { largestPageFrom } from "./side_chrome.js";
+import { keysOnly, titleAndKeys } from "./welcome.js";
 
 const SITE = new URL(import.meta.url).origin;
 const GAME = "paint-battle";
 const BOTS = 2;
-const DIM = { fg: "#8a8a8a" };
-const KEY = { bold: true };
+const BOTS_IN_A_NEW_SOLO_ROOM = 1;
 const STEPS = new Set(["up", "down", "left", "right"]);
+const LETTER_STEPS = new Map([
+  ["w", "up"],
+  ["a", "left"],
+  ["s", "down"],
+  ["d", "right"],
+]);
 const SIZE_KEYS = new Map([
   ["-", -1],
   ["_", -1],
   ["=", 1],
   ["+", 1],
 ]);
-const CLICK_THIS_PAGE = "Click this page, then use the arrow keys.";
 
 function consoleTooSmall({ isTooNarrow, isTooShort }) {
   const grow =
@@ -31,10 +44,13 @@ function consoleTooSmall({ isTooNarrow, isTooShort }) {
 
 const screen = createScreen({
   rowsWhenTooSmall: consoleTooSmall,
-  rowsUntilMeasured: () => padded([line(run(CLICK_THIS_PAGE))]),
+  largestPage: largestPageFrom(new URL(import.meta.url), globalThis),
 });
 const input = new InputEngine({ autoFocus: true, wheel: false }).attach();
 let connection = null;
+let session = null;
+let waits = 0;
+let hasMoved = false;
 let frameRows = null;
 let frameTimers = [];
 let phase = { kind: "starting" };
@@ -46,13 +62,12 @@ function yourColor(rows) {
 }
 
 function keyLine() {
-  if (!input.focused) {
-    return line(run(CLICK_THIS_PAGE, DIM));
-  }
   if (phase.kind === "over") {
     return line(
+      run("play()", KEY),
+      run(" then ", DIM),
       run("Enter", KEY),
-      run(" play again   More games at ", DIM),
+      run(" plays again   More games at ", DIM),
       run("queenspawn.games", KEY),
       run(" or ", DIM),
       run("ssh queenspawn.games", KEY),
@@ -61,17 +76,39 @@ function keyLine() {
   return line(
     run("■", { fg: yourColor(frameRows) }),
     run(" you   ", DIM),
-    run("← ↑ → ↓", KEY),
-    run(" move   ", DIM),
-    run("- +", KEY),
-    run(" board size   The bots move only when you do.   Play people: ", DIM),
+    run("w a s d", KEY),
+    run(" then ", DIM),
+    run("Enter", KEY),
+    run(" to move   ", DIM),
+    run("↑ Enter", KEY),
+    run(" repeats   The bots move only when you do.   Play people: ", DIM),
     run("ssh queenspawn.games", KEY),
   );
 }
 
+function welcomeLine() {
+  return line(
+    run("■", { fg: yourColor(frameRows) }),
+    run(" you   Play people: ", DIM),
+    run("ssh queenspawn.games", KEY),
+  );
+}
+
+function layouts() {
+  const plain = { footer: keyLine() };
+  if (hasMoved) {
+    return [plain];
+  }
+  return [
+    { header: titleAndKeys, footer: welcomeLine() },
+    { header: keysOnly, footer: welcomeLine() },
+    plain,
+  ];
+}
+
 function render() {
   if (frameRows) {
-    screen.showFrame(frameRows, keyLine());
+    screen.showFrame(frameRows, layouts());
   } else {
     screen.showText(
       padded([line(run(phase.message ?? "Starting Paint Battle…", DIM))]),
@@ -94,19 +131,34 @@ function playAnimation({ frames, frame_delays_ms: delays = [] }) {
   });
 }
 
-function fillTheRoom(lobby) {
-  if (phase.kind !== "starting" || phase.isReady) {
-    return;
+function startTheMatch() {
+  connection.send(CLIENT_MESSAGE.createSoloRoom);
+  connection.send(CLIENT_MESSAGE.gameAction, "step_mode");
+  for (let bot = BOTS_IN_A_NEW_SOLO_ROOM; bot < BOTS; bot += 1) {
+    connection.send(CLIENT_MESSAGE.addBot);
   }
-  if (lobby.bot_count < BOTS && lobby.can_add_bot) {
-    if (phase.botsAsked !== lobby.bot_count) {
-      phase.botsAsked = lobby.bot_count;
-      connection.send(CLIENT_MESSAGE.addBot);
-    }
-  } else if (lobby.can_start) {
-    phase.isReady = true;
-    connection.send(CLIENT_MESSAGE.ready);
+  connection.send(CLIENT_MESSAGE.ready);
+}
+
+function step(direction) {
+  if (phase.kind === "playing" && screen.frameFits()) {
+    connection.send(CLIENT_MESSAGE.keyPress, direction);
+    hasMoved = true;
   }
+}
+
+function playAgain() {
+  if (phase.kind === "over") {
+    connection.send(CLIENT_MESSAGE.gameAction, "rematch");
+  }
+}
+
+function waitThenRetry(reason, retry) {
+  frameRows = null;
+  phase = { kind: "waiting", message: WAIT_LINES.get(reason) };
+  render();
+  setTimeout(retry, waitDelayMs(waits));
+  waits += 1;
 }
 
 function fail(message) {
@@ -117,11 +169,11 @@ function fail(message) {
 
 function onMessage(message) {
   if (message.HelloAck) {
-    connection.send(CLIENT_MESSAGE.createSoloRoom);
-    connection.send(CLIENT_MESSAGE.gameAction, "step_mode");
+    startTheMatch();
   } else if (message.LobbyState) {
-    fillTheRoom(message.LobbyState);
+    waits = 0;
   } else if (message.MatchStarted || message.MatchResumed) {
+    waits = 0;
     phase = { kind: "playing" };
     render();
   } else if (message.Animation) {
@@ -129,42 +181,59 @@ function onMessage(message) {
   } else if (message.GameOver) {
     phase = { kind: "over" };
     render();
-  } else if (message.Error) {
+  } else if (message.Error?.message === DEPLOY_IN_PROGRESS) {
+    connection.close();
+    waitThenRetry("updating", connect);
+  } else if (message.Error && phase.kind !== "waiting") {
     fail(message.Error.message);
   }
+}
+
+function connect() {
+  connection = openGame({
+    site: SITE,
+    slug: GAME,
+    session,
+    onMessage,
+    onUnavailable: (reason) => waitThenRetry(reason, connect),
+    onError: (error) => fail(`Paint Battle stopped: ${error.message}`),
+    onClose: () => fail("The game closed. Reload the page to play again."),
+  });
 }
 
 async function start() {
   render();
   try {
-    const session = await guestSession(SITE);
-    showPlaying({ site: SITE, game: GAME, userToken: session.user_token });
-    connection = openGame({
-      site: SITE,
-      slug: GAME,
-      session,
-      onMessage,
-      onError: (error) => fail(`Paint Battle stopped: ${error.message}`),
-      onClose: () => fail("The game closed. Reload the page to play again."),
-    });
+    session = await guestSession(SITE);
   } catch (error) {
-    fail(`Couldn't reach Queenspawn Games: ${error.message}`);
+    const reason = waitReasonFor(error);
+    if (reason) {
+      waitThenRetry(reason, start);
+    } else {
+      fail(`Couldn't reach Queenspawn Games: ${error.message}`);
+    }
+    return;
   }
+  showPlaying({ site: SITE, game: GAME, userToken: session.user_token });
+  connect();
 }
 
-input.on("focus", () => render());
 input.on("key", (event) => {
   if (SIZE_KEYS.has(event.key)) {
     screen.resize(SIZE_KEYS.get(event.key));
-  } else if (phase.kind === "over" && event.key === "return" && !event.repeat) {
-    connection.send(CLIENT_MESSAGE.gameAction, "rematch");
-  } else if (
-    phase.kind === "playing" &&
-    STEPS.has(event.key) &&
-    screen.frameFits()
-  ) {
-    connection.send(CLIENT_MESSAGE.keyPress, event.key);
+  } else if (event.key === "return" && !event.repeat) {
+    playAgain();
+  } else if (STEPS.has(event.key)) {
+    step(event.key);
   }
 });
+
+for (const [letter, direction] of LETTER_STEPS) {
+  Object.defineProperty(globalThis, letter, {
+    configurable: true,
+    get: () => step(direction),
+  });
+}
+globalThis.play = playAgain;
 
 start();

@@ -12,14 +12,14 @@ import {
 import { drawPixels } from "@textjs/core/experimental";
 
 import {
+  chooseLayout,
   FOOTER_ROWS,
   MAX_SIZE_STEPS,
   NARROW_SIDE_DOCK,
-  planFrame,
   splitFrame,
   wrapCells,
 } from "./layout.js";
-import { windowWithoutLeftChrome } from "./side_chrome.js";
+import { measuredWindow } from "./side_chrome.js";
 
 const MIN_MS_BETWEEN_LOGS = 66;
 const MIN_MS_AFTER_CLEAR = 110;
@@ -59,23 +59,25 @@ function paintCells(buffer, cells, at) {
   }
 }
 
-function drawBoard(buffer, board, plan) {
-  const width = board[0].length;
-  const data = new Uint32Array(width * board.length * 2);
-  for (const [row, cells] of board.entries()) {
+function drawPicture(buffer, picture, area) {
+  const width = picture[0].length;
+  const data = new Uint32Array(width * picture.length * 2);
+  for (const [row, cells] of picture.entries()) {
     for (const [column, { top, bottom }] of cells.entries()) {
       data[2 * row * width + column] = colorOf(top, GAME_BG);
       data[(2 * row + 1) * width + column] = colorOf(bottom, GAME_BG);
     }
   }
   drawPixels(buffer, {
-    x: 0,
-    y: 0,
-    width: plan.cols,
-    height: plan.rows,
-    source: { width, height: board.length * 2, data },
+    ...area,
+    source: { width, height: picture.length * 2, data },
     fit: "fill",
   });
+}
+
+function headerWidth({ rows, picture }) {
+  const pictureEnd = picture ? picture.at.x + picture.cells[0].length : 0;
+  return Math.max(pictureEnd, ...rows.map((row) => row.length)) + 1;
 }
 
 function textBuffer(rows) {
@@ -97,54 +99,73 @@ function fillPanel(buffer, panel, panelBg, at) {
   }
 }
 
-function frameBuffer({ board, panel, panelBg }, plan, footer, consoleCols) {
-  const width = Math.max(plan.width, Math.min(consoleCols, footer.length));
+function frameBuffer(
+  { board, panel, panelBg },
+  { plan, footer, consoleCols, header },
+) {
+  const top = header.rows.length;
+  const width = Math.max(
+    plan.width,
+    Math.min(consoleCols, footer.length),
+    headerWidth(header),
+  );
   const footerRows = wrapCells(footer, width).slice(0, FOOTER_ROWS);
-  const buffer = new CellBuffer(width, plan.height + footerRows.length);
+  const buffer = new CellBuffer(width, top + plan.height + footerRows.length);
   buffer.clear(GAME_BG, TEXT_FG);
-  fillPanel(buffer, panel, panelBg, plan.panelAt);
+  for (const [y, row] of header.rows.entries()) {
+    paintCells(buffer, row, { x: 0, y });
+  }
+  if (header.picture) {
+    const { at, cells } = header.picture;
+    drawPicture(buffer, cells, {
+      ...at,
+      width: cells[0].length,
+      height: cells.length,
+    });
+  }
+  const panelAt = { x: plan.panelAt.x, y: plan.panelAt.y + top };
+  fillPanel(buffer, panel, panelBg, panelAt);
   for (const [y, row] of panel.entries()) {
-    paintCells(buffer, row, { x: plan.panelAt.x, y: plan.panelAt.y + y });
+    paintCells(buffer, row, { x: panelAt.x, y: panelAt.y + y });
   }
   for (const [y, row] of footerRows.entries()) {
-    paintCells(buffer, row, { x: 0, y: plan.height + y });
+    paintCells(buffer, row, { x: 0, y: top + plan.height + y });
   }
   if (board) {
-    drawBoard(buffer, board, plan);
+    drawPicture(buffer, board, {
+      x: 0,
+      y: top,
+      width: plan.cols,
+      height: plan.rows,
+    });
   }
   return buffer;
 }
 
-function createPainter(page, { rowsWhenTooSmall, rowsUntilMeasured }) {
-  const driver = new CssConsoleDriver();
+function createPainter(page, { rowsWhenTooSmall }) {
   const state = { sizeSteps: 0, frameFits: true };
   const { viewport } = page;
+  const driver = new CssConsoleDriver();
   const bufferFor = (content) => {
     if (content.kind === "text") {
       return textBuffer(content.rows);
     }
-    if (!page.isMeasured()) {
-      state.frameFits = false;
-      return textBuffer(rowsUntilMeasured());
-    }
     const split = splitFrame(content.rows);
-    const grid = viewport.getSize();
-    const plan = planFrame(split, grid, {
+    const choice = chooseLayout(split, viewport.getSize(), content.layouts, {
       sizeSteps: state.sizeSteps,
-      footerLength: content.footer.length,
     });
-    state.frameFits = plan.fits;
-    return plan.fits
-      ? frameBuffer(split, plan, content.footer, grid.cols)
-      : textBuffer(rowsWhenTooSmall(plan));
+    state.frameFits = choice.plan.fits;
+    return choice.plan.fits
+      ? frameBuffer(split, choice)
+      : textBuffer(rowsWhenTooSmall(choice.plan));
   };
   return { state, render: (content) => driver.render(bufferFor(content)) };
 }
 
 const POINTER_EVENTS = ["pointermove", "pointerdown"];
 
-function createViewport() {
-  const page = windowWithoutLeftChrome(globalThis);
+function createViewport(largestPage) {
+  const page = measuredWindow(globalThis, largestPage);
   const viewport = new ViewportController({
     responsive: true,
     window: page.view,
@@ -164,7 +185,6 @@ function createViewport() {
   }
   return {
     viewport,
-    isMeasured: () => page.isMeasured(),
     dispose() {
       for (const type of POINTER_EVENTS) {
         globalThis.removeEventListener(type, onPointer);
@@ -176,12 +196,12 @@ function createViewport() {
 
 export function createScreen({
   rowsWhenTooSmall,
-  rowsUntilMeasured,
+  largestPage,
   now = () => performance.now(),
 }) {
-  const page = createViewport();
+  const page = createViewport(largestPage);
   const { viewport } = page;
-  const painter = createPainter(page, { rowsWhenTooSmall, rowsUntilMeasured });
+  const painter = createPainter(page, { rowsWhenTooSmall });
   let pending = null;
   let shown = null;
   let timer = null;
@@ -217,8 +237,8 @@ export function createScreen({
       pending = { kind: "text", rows };
       schedule();
     },
-    showFrame(rows, footer) {
-      pending = { kind: "frame", rows, footer };
+    showFrame(rows, layouts) {
+      pending = { kind: "frame", rows, layouts };
       schedule();
     },
     resize(delta) {
