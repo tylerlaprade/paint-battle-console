@@ -24,7 +24,11 @@ async function postJson(url, entries) {
 }
 
 export function guestSession(site) {
-  return postJson(`${site}/api/auth/anonymous`, []);
+  const isAutomated = globalThis.navigator?.webdriver === true;
+  return postJson(
+    `${site}/api/auth/anonymous`,
+    isAutomated ? [["automated", true]] : [],
+  );
 }
 
 export function openGame({ site, slug, session, onMessage, onError, onClose }) {
