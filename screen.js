@@ -15,7 +15,7 @@ import {
   chooseLayout,
   FOOTER_ROWS,
   MAX_SIZE_STEPS,
-  NARROW_SIDE_DOCK,
+  SMALLEST_CONSOLE,
   splitFrame,
   wrapCells,
 } from "./layout.js";
@@ -169,8 +169,8 @@ function createViewport(largestPage) {
   const viewport = new ViewportController({
     responsive: true,
     window: page.view,
-    fallbackCols: NARROW_SIDE_DOCK.cols,
-    fallbackRows: NARROW_SIDE_DOCK.rows,
+    fallbackCols: SMALLEST_CONSOLE.cols,
+    fallbackRows: SMALLEST_CONSOLE.rows,
     ...(detectConsoleBrowser() === "firefox" && {
       consolePaddingX: FIREFOX_161_CONSOLE_PADDING_PX,
     }),

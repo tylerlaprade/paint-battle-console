@@ -2,6 +2,8 @@ import { InputEngine } from "@textjs/core";
 import {
   DEPLOY_IN_PROGRESS,
   guestSession,
+  IDLE_MATCH_ENDED,
+  IDLE_MATCH_ENDED_LINE,
   openGame,
   WAIT_LINES,
   waitDelayMs,
@@ -106,12 +108,24 @@ function layouts() {
   ];
 }
 
+function comeBackLine() {
+  return line(
+    run("play()", KEY),
+    run(" then ", DIM),
+    run("Enter", KEY),
+    run(" starts a new match", DIM),
+  );
+}
+
 function render() {
   if (frameRows) {
     screen.showFrame(frameRows, layouts());
   } else {
     screen.showText(
-      padded([line(run(phase.message ?? "Starting Paint Battle…", DIM))]),
+      padded([
+        line(run(phase.message ?? "Starting Paint Battle…", DIM)),
+        ...(phase.kind === "away" ? [comeBackLine()] : []),
+      ]),
     );
   }
 }
@@ -140,15 +154,25 @@ function startTheMatch() {
   connection.send(CLIENT_MESSAGE.ready);
 }
 
+function comeBack() {
+  phase = { kind: "starting" };
+  render();
+  connect();
+}
+
 function step(direction) {
-  if (phase.kind === "playing" && screen.frameFits()) {
+  if (phase.kind === "away") {
+    comeBack();
+  } else if (phase.kind === "playing" && screen.frameFits()) {
     connection.send(CLIENT_MESSAGE.keyPress, direction);
     hasMoved = true;
   }
 }
 
 function playAgain() {
-  if (phase.kind === "over") {
+  if (phase.kind === "away") {
+    comeBack();
+  } else if (phase.kind === "over") {
     connection.send(CLIENT_MESSAGE.gameAction, "rematch");
   }
 }
@@ -159,6 +183,13 @@ function waitThenRetry(reason, retry) {
   render();
   setTimeout(retry, waitDelayMs(waits));
   waits += 1;
+}
+
+function endWhileAway() {
+  connection.close();
+  frameRows = null;
+  phase = { kind: "away", message: IDLE_MATCH_ENDED_LINE };
+  render();
 }
 
 function fail(message) {
@@ -181,6 +212,8 @@ function onMessage(message) {
   } else if (message.GameOver) {
     phase = { kind: "over" };
     render();
+  } else if (message.Error?.message === IDLE_MATCH_ENDED) {
+    endWhileAway();
   } else if (message.Error?.message === DEPLOY_IN_PROGRESS) {
     connection.close();
     waitThenRetry("updating", connect);

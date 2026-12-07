@@ -8,7 +8,7 @@ const MAX_BOARD_SCALE = 2;
 const SIZE_STEP = 1.15;
 const YOUR_SEAT = "You";
 export const MAX_SIZE_STEPS = 8;
-export const NARROW_SIDE_DOCK = Object.freeze({ cols: 47, rows: 50 });
+export const SMALLEST_CONSOLE = Object.freeze({ cols: 49, rows: 12 });
 export const NO_HEADER = Object.freeze({ rows: [], picture: null });
 
 function baseBackground(rows) {

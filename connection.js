@@ -11,6 +11,9 @@ const UNREACHABLE_STATUSES = new Set([502, 503, 504]);
 const WAIT_DELAYS_MS = [1000, 2000, 4000, 8000];
 const STEADY_WAIT_MS = 10_000;
 export const DEPLOY_IN_PROGRESS = "deploy in progress; try again shortly";
+export const IDLE_MATCH_ENDED = "deploy in progress; idle match ended";
+export const IDLE_MATCH_ENDED_LINE =
+  "Your match ended for an update while you were away.";
 export const WAIT_LINES = new Map([
   [
     "updating",
