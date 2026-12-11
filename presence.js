@@ -4,6 +4,7 @@ const REFUSED = 4001;
 const ENV_BY_HOST = new Map([
   ["queenspawn.games", "prod"],
   ["qa.queenspawn.games", "qa"],
+  ["review.queenspawn.games", "review"],
 ]);
 
 export function showPlaying({ site, game, userToken }) {
