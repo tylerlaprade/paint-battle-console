@@ -81,7 +81,6 @@ function requestGameToken(site, slug, session) {
   return postJson(`${site}/api/auth/game-token`, [
     ["game_id", slug],
     ["user_token", session.user_token],
-    ["allow_reconnect", false],
   ]);
 }
 
